@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import main, model
+from app import db, main, model
 
 
 def png_bytes():
@@ -15,7 +15,8 @@ def png_bytes():
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "test.db"))  # a fresh, empty database for every test
     monkeypatch.setattr(model, "load", lambda: None)
     monkeypatch.setattr(model, "answer", lambda image, question: {"answer": f"fake answer to: {question}", "latency_ms": 1.0})
     with TestClient(main.app) as c:
@@ -44,6 +45,25 @@ def test_ask_rejects_a_file_that_is_not_an_image(client):
 def test_ask_requires_a_question(client):
     r = client.post("/ask", files={"image": ("steel.png", png_bytes(), "image/png")})
     assert r.status_code == 422
+
+
+def test_ask_logs_one_row_per_request(client):
+    for question in ("What defect is visible?", "Where is it?"):
+        client.post("/ask", files={"image": ("steel.png", png_bytes(), "image/png")}, data={"question": question})
+    rows = db.connect().execute("SELECT question, latency_ms, image_w, image_h, answer_chars, model FROM requests ORDER BY id").fetchall()
+    assert len(rows) == 2
+    assert rows[0] == ("What defect is visible?", 1.0, 200, 200, len("fake answer to: What defect is visible?"), model.MODEL_ID)
+
+
+def test_a_rejected_upload_is_not_logged(client):
+    client.post("/ask", files={"image": ("notes.txt", b"hello", "text/plain")}, data={"question": "What is this?"})
+    assert db.connect().execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 0
+
+
+def test_a_question_with_quotes_is_stored_as_text(client):
+    question = "Robert'); DROP TABLE requests;--"
+    client.post("/ask", files={"image": ("steel.png", png_bytes(), "image/png")}, data={"question": question})
+    assert db.connect().execute("SELECT question FROM requests").fetchone()[0] == question
 
 
 @pytest.mark.slow

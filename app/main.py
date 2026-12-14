@@ -5,11 +5,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
-from app import model
+from app import db, model
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    db.init()
     model.load()  # once, at startup; never per request
     yield
 
@@ -30,10 +31,14 @@ def health():
     return {"status": "ok"}
 
 
+# A plain "def" (not "async def"): FastAPI runs it in a worker thread, so a slow
+# answer doesn't freeze /health and the other routes while the model is busy
 @app.post("/ask")
-async def ask(image: UploadFile = File(...), question: str = Form(...)):
+def ask(image: UploadFile = File(...), question: str = Form(...)):
     try:
-        img = load_image(await image.read())
+        img = load_image(image.file.read())
     except ValueError:
         raise HTTPException(status_code=400, detail="The uploaded file is not an image.")
-    return model.answer(img, question)
+    result = model.answer(img, question)
+    db.log_request(question, result["latency_ms"], img.width, img.height, len(result["answer"]), model.MODEL_ID)
+    return result
