@@ -21,7 +21,7 @@ def load():
     # One 512-pixel tile per image: inspection images are small, and the default
     # setting would cut each one into many tiles and slow every answer down
     _processor = AutoProcessor.from_pretrained(MODEL_ID, size={"longest_edge": 512})
-    _model = AutoModelForImageTextToText.from_pretrained(MODEL_ID, torch_dtype=torch.float32)
+    _model = AutoModelForImageTextToText.from_pretrained(MODEL_ID, dtype=torch.float32)
     _model.eval()
 
 
