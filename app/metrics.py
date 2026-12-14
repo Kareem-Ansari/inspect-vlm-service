@@ -5,7 +5,7 @@ every new value would create a new time series.
 """
 from prometheus_client import Counter, Histogram
 
-STATUSES = ("ok", "bad_request", "error")
+STATUSES = ("ok", "bad_request", "rejected", "error")  # rejected = turned away by a rate or load limit
 
 ASK_REQUESTS = Counter("ask_requests_total", "Requests to /ask", ["status"])
 ASK_LATENCY = Histogram(

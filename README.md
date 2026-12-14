@@ -34,7 +34,7 @@ No request failed in either test (379 in total). The live service saturates at a
 
 Latency also grows with the length of the answer, because the model generates it piece by piece: a one-sentence answer took 2.1 s on the live service and a full 96-token answer took 6.0 s. Answers are capped at 96 tokens so one long answer cannot hold up the queue.
 
-**Other numbers:** Docker image 1.72 GB on disk (363 MB compressed), using the CPU-only PyTorch build. 14 fast tests and 1 slow test with the real model. CI runs the fast tests and builds the image on every push.
+**Other numbers:** Docker image 1.72 GB on disk (363 MB compressed), using the CPU-only PyTorch build. 24 fast tests and 1 slow test with the real model. CI runs the fast tests and builds the image on every push.
 
 All load-test and SQL numbers come from files in `results/`.
 
@@ -63,7 +63,7 @@ The live service exposes `/metrics`. Prometheus scrapes it every 15 seconds, Gra
 
 ![Grafana dashboard during a 10-user load test](results/dashboard.png)
 
-**What is measured:** requests per second by status (ok, bad request, error), the error rate, and median and 95th-percentile latency from a histogram. Latency is timed around the whole request, including time spent waiting for the model, because that is what a user feels.
+**What is measured:** requests per second by status (ok, bad request, rejected, error), the error rate, and median and 95th-percentile latency from a histogram. Latency is timed around the whole request, including time spent waiting for the model, because that is what a user feels.
 
 **The two alerts** (`monitoring/alerts.yml`):
 
@@ -78,6 +78,16 @@ I alert only on what a user feels (failures and slow answers) and watch everythi
 
 To prove the alert works, I lowered SlowAnswers to 2 s for 1 minute, ran 10 users against the live service, and it fired. The screenshot is from that run; the committed rule has the real values.
 
+**Abuse limits** (`app/limits.py`): the endpoint is public, so three guards keep one visitor or a flood from tying up the CPU.
+
+| Guard | Limit | Reply when exceeded |
+|---|---|---|
+| Rate limit per visitor | 20 requests per minute | 429 with a `Retry-After` header |
+| Requests running or waiting for the model | 12 | 429 "busy", so the line cannot grow without limit |
+| Upload size, image size, question length | 5 MB, 20 megapixels, 300 characters | 413 or 400 |
+
+Every guard runs before the model does, and rejected requests are counted under their own `rejected` status, so they never look like server errors on the dashboard or trip the error alert. The rate limit reads the visitor's address from a proxy header that can be faked, so it is best-effort; the cap on waiting requests holds regardless. The load tests above were run before the rate limit was added; to repeat them, set `RATE_LIMIT_PER_MINUTE=0` on the Space.
+
 **Readiness:** `/health` says the process is up; `/ready` returns 503 until the model is loaded. The model loads in the background, so a request that arrives too early gets a clear 503 instead of a dropped connection.
 
 **Logs:** one JSON object per line (`app/logging_setup.py`), so they can be searched by field.
@@ -91,7 +101,7 @@ docker compose -f docker-compose.monitoring.yml up -d
 # Prometheus: http://localhost:9090/targets    Grafana: http://localhost:3000
 ```
 
-**What I would add with a budget:** a GPU instance with batched serving, two replicas behind a load balancer, Alertmanager sending alerts to email or Slack, and access control on `/metrics` (it is public here, which is acceptable for a demo because it holds only counts and timings).
+**What I would add with a budget:** a GPU instance with batched serving, two replicas behind a load balancer, Alertmanager sending alerts to email or Slack, a rate limiter shared across replicas (this one lives in one process), and access control on `/metrics` (it is public here, which is acceptable for a demo because it holds only counts and timings).
 
 ## Run it yourself
 
