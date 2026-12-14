@@ -5,3 +5,6 @@ __pycache__/
 *.sqlite
 .env
 .DS_Store
+results/*_exceptions.csv
+results/*_failures.csv
+results/*_stats_history.csv
