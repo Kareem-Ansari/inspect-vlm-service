@@ -3,6 +3,7 @@ import io
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import RedirectResponse
 from PIL import Image, UnidentifiedImageError
 
 from app import db, model
@@ -24,6 +25,12 @@ def load_image(data: bytes) -> Image.Image:
         return Image.open(io.BytesIO(data)).convert("RGB")
     except (UnidentifiedImageError, OSError) as err:
         raise ValueError("not an image") from err
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    """Send visitors who open the bare address to the interactive test page."""
+    return RedirectResponse("/docs")
 
 
 @app.get("/health")

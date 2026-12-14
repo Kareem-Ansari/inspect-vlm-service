@@ -29,6 +29,12 @@ def test_health(client):
     assert r.json() == {"status": "ok"}
 
 
+def test_root_redirects_to_the_docs_page(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/docs"
+
+
 def test_ask_returns_answer_and_latency(client):
     r = client.post("/ask", files={"image": ("steel.png", png_bytes(), "image/png")}, data={"question": "What defect is visible?"})
     assert r.status_code == 200
