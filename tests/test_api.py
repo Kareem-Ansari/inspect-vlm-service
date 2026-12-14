@@ -18,6 +18,7 @@ def png_bytes():
 def client(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "test.db"))  # a fresh, empty database for every test
     monkeypatch.setattr(model, "load", lambda: None)
+    monkeypatch.setattr(model, "is_loaded", lambda: True)
     monkeypatch.setattr(model, "answer", lambda image, question: {"answer": f"fake answer to: {question}", "latency_ms": 1.0})
     with TestClient(main.app) as c:
         yield c

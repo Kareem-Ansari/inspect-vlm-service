@@ -5,3 +5,4 @@ pillow
 pytest
 httpx
 locust
+prometheus-client
