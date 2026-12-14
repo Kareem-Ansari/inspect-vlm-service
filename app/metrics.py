@@ -11,7 +11,9 @@ ASK_REQUESTS = Counter("ask_requests_total", "Requests to /ask", ["status"])
 ASK_LATENCY = Histogram(
     "ask_latency_seconds",
     "Time to answer /ask, including time spent waiting for the model",
-    buckets=(0.5, 1, 2, 4, 8, 16, 32),
+    # Finer steps where answers actually land under load; a quantile can only be
+    # estimated to the width of the bucket it falls in
+    buckets=(0.5, 1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 48),
 )
 
 # Create every status series at zero, so dashboards and alert rules have data

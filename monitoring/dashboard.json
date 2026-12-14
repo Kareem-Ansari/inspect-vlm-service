@@ -85,7 +85,7 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Requests answered (last 15 min)",
+      "title": "Requests (15 min)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -98,7 +98,16 @@
       },
       "fieldConfig": {
         "defaults": {
-          "decimals": 0
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
         },
         "overrides": []
       },
@@ -126,7 +135,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "95th-percentile latency (5 min)",
+      "title": "p95 latency (5 min)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -304,7 +313,8 @@
             "fillOpacity": 10,
             "showPoints": "never",
             "spanNulls": true
-          }
+          },
+          "max": 1
         },
         "overrides": []
       },

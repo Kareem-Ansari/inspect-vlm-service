@@ -34,7 +34,7 @@ No request failed in either test (379 in total). The live service saturates at a
 
 Latency also grows with the length of the answer, because the model generates it piece by piece: a one-sentence answer took 2.1 s on the live service and a full 96-token answer took 6.0 s. Answers are capped at 96 tokens so one long answer cannot hold up the queue.
 
-**Other numbers:** Docker image 1.72 GB on disk (363 MB compressed), using the CPU-only PyTorch build. 8 fast tests and 1 slow test with the real model. CI runs the fast tests and builds the image on every push.
+**Other numbers:** Docker image 1.72 GB on disk (363 MB compressed), using the CPU-only PyTorch build. 14 fast tests and 1 slow test with the real model. CI runs the fast tests and builds the image on every push.
 
 All load-test and SQL numbers come from files in `results/`.
 
@@ -46,13 +46,52 @@ flowchart LR
     A --> M["SmolVLM-256M (CPU)"]
     A --> D[("SQLite request log")]
     D --> Q["SQL analysis"]
+    A -->|/metrics| P[Prometheus]
+    P --> G[Grafana dashboard]
+    P --> R[Alert rules]
 ```
 
-- **`app/main.py`:** `GET /health` and `POST /ask`. A file that isn't an image gets a 400, so user mistakes don't count as server errors. `/ask` is a plain `def`, so FastAPI runs it in a worker thread and a slow answer doesn't freeze `/health`.
+- **`app/main.py`:** `GET /health`, `GET /ready`, `GET /metrics` and `POST /ask`. A file that isn't an image gets a 400, so user mistakes don't count as server errors. `/ask` is a plain `def`, so FastAPI runs it in a worker thread and a slow answer doesn't freeze `/health`.
 - **`app/model.py`:** loads the model once at startup, never per request. A lock lets one request use the model at a time, because the model already uses every CPU core. Each image is processed as a single 512-pixel tile, which suits small inspection images.
 - **`app/db.py`:** writes one row per answered request (time, question, latency, image size, answer length, model). Values are passed as SQL parameters, and a test sends a question containing `DROP TABLE` to prove it is stored as plain text.
 - **`analysis/queries.sql`:** requests, average and 95th-percentile latency per hour (window function, since SQLite has no percentile function); latency by image size; most common question words (recursive query, since SQLite has no split function). Output is in `results/sql_analysis.txt`.
 - **`tests/test_api.py`:** the unit tests swap the model for a fake, so they run in under a second and CI never downloads the model.
+
+## How it runs in production
+
+The live service exposes `/metrics`. Prometheus scrapes it every 15 seconds, Grafana shows the dashboard below, and two alert rules say when users are being hurt.
+
+![Grafana dashboard during a 10-user load test](results/dashboard.png)
+
+**What is measured:** requests per second by status (ok, bad request, error), the error rate, and median and 95th-percentile latency from a histogram. Latency is timed around the whole request, including time spent waiting for the model, because that is what a user feels.
+
+**The two alerts** (`monitoring/alerts.yml`):
+
+| Alert | Fires when | Why this threshold |
+|---|---|---|
+| HighErrorRate | more than 5% of `/ask` requests fail for 5 minutes | A bad upload returns 400 and is counted separately, so this only counts real server failures. 5% for 5 minutes ignores a single blip but catches a broken deploy |
+| SlowAnswers | 95th-percentile latency is over 10 s for 10 minutes | A single user gets an answer in 2 to 3 s. Past 10 s the service is queueing badly and needs more capacity |
+
+I alert only on what a user feels (failures and slow answers) and watch everything else on the dashboard. The 95th percentile matters more than the average because the average hides the slow tail: at 10 users the median was 18 s but one request in twenty took over 21 s.
+
+![SlowAnswers alert firing](results/alert_firing.png)
+
+To prove the alert works, I lowered SlowAnswers to 2 s for 1 minute, ran 10 users against the live service, and it fired. The screenshot is from that run; the committed rule has the real values.
+
+**Readiness:** `/health` says the process is up; `/ready` returns 503 until the model is loaded. The model loads in the background, so a request that arrives too early gets a clear 503 instead of a dropped connection.
+
+**Logs:** one JSON object per line (`app/logging_setup.py`), so they can be searched by field.
+
+**A limit of histograms:** Prometheus estimates percentiles from bucket counts, so the estimate can only be as fine as the buckets. My first buckets jumped from 16 s to 32 s, and under load every answer landed in that one bucket, so the dashboard showed a 31 s 95th percentile when Locust measured 21 s. I added buckets at 20 and 24 s.
+
+Run the monitoring stack locally:
+
+```bash
+docker compose -f docker-compose.monitoring.yml up -d
+# Prometheus: http://localhost:9090/targets    Grafana: http://localhost:3000
+```
+
+**What I would add with a budget:** a GPU instance with batched serving, two replicas behind a load balancer, Alertmanager sending alerts to email or Slack, and access control on `/metrics` (it is public here, which is acceptable for a demo because it holds only counts and timings).
 
 ## Run it yourself
 
@@ -83,4 +122,4 @@ Deploy to the Space: `bash scripts/deploy_space.sh` (uploads only the Dockerfile
 
 ## Environment
 
-Apple M4, macOS, Docker 29.10.1, Hugging Face Docker Space on CPU Basic (2 vCPU, 16 GB), Python 3.12, FastAPI, Transformers with `HuggingFaceTB/SmolVLM-256M-Instruct`, PyTorch (CPU), Locust.
+Apple M4, macOS, Docker 29.10.1, Hugging Face Docker Space on CPU Basic (2 vCPU, 16 GB), Python 3.12, FastAPI, Transformers with `HuggingFaceTB/SmolVLM-256M-Instruct`, PyTorch (CPU), Locust, Prometheus, Grafana.
