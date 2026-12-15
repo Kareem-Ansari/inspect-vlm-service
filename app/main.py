@@ -99,7 +99,7 @@ def ask(request: Request, image: UploadFile = File(...), question: str = Form(..
             reject(400, "The uploaded file is not an image, or it is too large.", "bad_request")
         try:
             result = model.answer(img, question)
-            db.log_request(question, result["latency_ms"], img.width, img.height, len(result["answer"]), model.MODEL_ID)
+            db.log_request(question, result["latency_ms"], img.width, img.height, len(result["answer"]), model.MODEL_NAME)
         except Exception:
             ASK_REQUESTS.labels(status="error").inc()
             log.exception("ask failed", extra={"fields": {"status": "error"}})

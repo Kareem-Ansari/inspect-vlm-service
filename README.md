@@ -1,6 +1,6 @@
 # Inspection VLM service
 
-A containerized web service that answers questions about inspection images. Upload a steel surface image, ask "What defect is visible?", and a small vision-language model (SmolVLM-256M) answers on CPU. Built with FastAPI, packaged with Docker, tested in CI, with every request logged to SQLite for SQL latency analysis.
+A containerized web service that answers questions about inspection images. Upload a steel surface image, ask what type of defect it shows, and a small vision-language model (SmolVLM-256M with a LoRA adapter fine-tuned on steel defects) answers on CPU. Built with FastAPI, packaged with Docker, tested in CI, with every request logged to SQLite for SQL latency analysis.
 
 **Live demo:** https://huggingface.co/spaces/kareem-ansari/inspect-vlm-service (interactive test page; the Space sleeps when idle, so the first request can take a minute)
 
@@ -52,7 +52,7 @@ flowchart LR
 ```
 
 - **`app/main.py`:** `GET /health`, `GET /ready`, `GET /metrics` and `POST /ask`. A file that isn't an image gets a 400, so user mistakes don't count as server errors. `/ask` is a plain `def`, so FastAPI runs it in a worker thread and a slow answer doesn't freeze `/health`.
-- **`app/model.py`:** loads the model once at startup, never per request. A lock lets one request use the model at a time, because the model already uses every CPU core. Each image is processed as a single 512-pixel tile, which suits small inspection images.
+- **`app/model.py`:** loads the model once at startup, never per request, and merges the LoRA adapter named in `ADAPTER_ID` into it. A lock lets one request use the model at a time, because the model already uses every CPU core. Each image is processed as a single 512-pixel tile, which suits small inspection images.
 - **`app/db.py`:** writes one row per answered request (time, question, latency, image size, answer length, model). Values are passed as SQL parameters, and a test sends a question containing `DROP TABLE` to prove it is stored as plain text.
 - **`analysis/queries.sql`:** requests, average and 95th-percentile latency per hour (window function, since SQLite has no percentile function); latency by image size; most common question words (recursive query, since SQLite has no split function). Output is in `results/sql_analysis.txt`.
 - **`tests/test_api.py`:** the unit tests swap the model for a fake, so they run in under a second and CI never downloads the model.
@@ -108,7 +108,9 @@ docker compose -f docker-compose.monitoring.yml up -d
 Try the live service from the command line:
 
 ```bash
-curl -F "image=@steel.jpg" -F "question=What defect is visible?" https://kareem-ansari-inspect-vlm-service.hf.space/ask
+curl -F "image=@steel.jpg" \
+  -F "question=What type of defect is on this steel surface? Answer with one of: crazing, inclusion, patches, pitted surface, rolled-in scale, scratches." \
+  https://kareem-ansari-inspect-vlm-service.hf.space/ask
 ```
 
 Or run it locally:
@@ -125,7 +127,7 @@ Deploy to the Space: `bash scripts/deploy_space.sh` (uploads only the Dockerfile
 
 ## Limitations
 
-- **Answer quality:** the base model has never seen steel defects. It says things like "a hole is visible" for an image of patches. The service, not the model's accuracy, is the point of this project; fine-tuning the model on NEU-DET is a separate follow-up.
+- **Answer quality:** the base model had never seen steel defects and answered things like "a hole is visible" for an image of patches. The service now loads a LoRA adapter I fine-tuned on NEU-DET ([smolvlm-defect-lora](https://github.com/Kareem-Ansari/smolvlm-defect-lora)), which names the defect type correctly on 97.0% of 270 held-out images, up from 18.5%. It did not learn to locate or count defects, so only the defect-type question can be trusted. The load tests and latency figures above were measured with the base model; merging the adapter does not change the model's size or speed.
 - **Throughput:** one CPU container serves under one request per second. With a budget I would move the model to a GPU with batched serving and run two replicas behind a load balancer.
 - **Load test setup:** the live test ran from a home connection against a free shared instance, so the numbers include network time and vary with other tenants. In the local test, client and server shared one laptop.
 - **Storage:** the SQLite log lives inside the container and is lost when it stops. A real deployment would write to a mounted volume or a database service.

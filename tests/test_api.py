@@ -59,7 +59,7 @@ def test_ask_logs_one_row_per_request(client):
         client.post("/ask", files={"image": ("steel.png", png_bytes(), "image/png")}, data={"question": question})
     rows = db.connect().execute("SELECT question, latency_ms, image_w, image_h, answer_chars, model FROM requests ORDER BY id").fetchall()
     assert len(rows) == 2
-    assert rows[0] == ("What defect is visible?", 1.0, 200, 200, len("fake answer to: What defect is visible?"), model.MODEL_ID)
+    assert rows[0] == ("What defect is visible?", 1.0, 200, 200, len("fake answer to: What defect is visible?"), model.MODEL_NAME)
 
 
 def test_a_rejected_upload_is_not_logged(client):

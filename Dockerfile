@@ -2,9 +2,11 @@ FROM python:3.12-slim
 
 # HF_HOME: where the model is cached. DB_PATH: where the request log goes.
 # Both point at /tmp because the container runs as a non-root user, and /tmp is always writable.
+# ADAPTER_ID: the LoRA adapter fine-tuned on steel defects (github.com/Kareem-Ansari/smolvlm-defect-lora).
 ENV HF_HOME=/tmp/hf \
     DB_PATH=/tmp/requests.db \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    ADAPTER_ID=kareem-ansari/smolvlm-256m-neu-det-lora
 
 WORKDIR /app
 

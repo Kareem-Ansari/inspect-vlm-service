@@ -4,6 +4,8 @@ import threading
 import time
 
 MODEL_ID = os.getenv("MODEL_ID", "HuggingFaceTB/SmolVLM-256M-Instruct")
+ADAPTER_ID = os.getenv("ADAPTER_ID", "")  # optional LoRA adapter (a Hub id or a folder), merged in at startup
+MODEL_NAME = f"{MODEL_ID} + {ADAPTER_ID}" if ADAPTER_ID else MODEL_ID  # what gets written to the request log
 MAX_NEW_TOKENS = int(os.getenv("MAX_NEW_TOKENS", "96"))
 
 _processor = None
@@ -21,8 +23,13 @@ def load():
     # One 512-pixel tile per image: inspection images are small, and the default
     # setting would cut each one into many tiles and slow every answer down
     _processor = AutoProcessor.from_pretrained(MODEL_ID, size={"longest_edge": 512})
-    _model = AutoModelForImageTextToText.from_pretrained(MODEL_ID, dtype=torch.float32)
-    _model.eval()
+    loaded = AutoModelForImageTextToText.from_pretrained(MODEL_ID, dtype=torch.float32)
+    if ADAPTER_ID:
+        from peft import PeftModel
+
+        # Merging folds the adapter into the base weights, so answering costs the same as before
+        loaded = PeftModel.from_pretrained(loaded, ADAPTER_ID).merge_and_unload()
+    _model = loaded.eval()  # assigned last: is_loaded() only turns true once the model is fully ready
 
 
 def is_loaded():
